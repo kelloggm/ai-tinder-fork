@@ -45,14 +45,27 @@ const UNSPLASH_SEEDS = [
 ];
 
 function sample(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-function pickTags() { return Array.from(new Set(Array.from({length:4}, ()=>sample(TAGS)))); }
+function pickTags() { return Array.from(new Set(Array.from({ length: 4 }, () => sample(TAGS)))); }
 function imgFor(seed) {
   return `https://images.unsplash.com/photo-${seed}?auto=format&fit=crop&w=1200&q=80`;
+}
+
+// create 4 photos per profile so "double tap" truly cycles photos
+// (sample-without-replacement so these are actually distinct)
+function makePhotoSet() {
+  const pool = [...UNSPLASH_SEEDS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const seeds = pool.slice(0, 4);
+  return seeds.map((s, i) => `${imgFor(s)}&sig=${i}`);
 }
 
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
+    const photos = makePhotoSet();
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,7 +74,8 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      photos,
+      photoIndex: 0,
     });
   }
   return profiles;
@@ -78,17 +92,25 @@ const superLikeBtn = document.getElementById("superLikeBtn");
 
 let profiles = [];
 
+function getTopCardEl() {
+  return deckEl.lastElementChild;
+}
+
+function getTopProfile() {
+  return profiles.length ? profiles[profiles.length - 1] : null;
+}
+
 function renderDeck() {
   deckEl.setAttribute("aria-busy", "true");
   deckEl.innerHTML = "";
 
-  profiles.forEach((p, idx) => {
+  profiles.forEach((p) => {
     const card = document.createElement("article");
     card.className = "card";
 
     const img = document.createElement("img");
     img.className = "card__media";
-    img.src = p.img;
+    img.src = p.photos[p.photoIndex];
     img.alt = `${p.name} — profile photo`;
 
     const body = document.createElement("div");
@@ -132,17 +154,176 @@ function resetDeck() {
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
+// -------------------
+// Actions
+// -------------------
+function removeTopProfileAndRerender() {
+  if (!profiles.length) return;
+  profiles.pop();
+  renderDeck();
+}
+
+function handleLike() {
+  removeTopProfileAndRerender();
+}
+
+function handleReject() {
+  removeTopProfileAndRerender();
+}
+
+function handleSuperLike() {
+  removeTopProfileAndRerender();
+}
+
+function handleNextPhoto() {
+  const p = getTopProfile();
+  const card = getTopCardEl();
+  if (!p || !card) return;
+
+  p.photoIndex = (p.photoIndex + 1) % p.photos.length;
+
+  const img = card.querySelector(".card__media");
+  if (img) img.src = p.photos[p.photoIndex];
+}
+
+// -------------------
+// Buttons
+// -------------------
+likeBtn.addEventListener("click", handleLike);
+nopeBtn.addEventListener("click", handleReject);
+superLikeBtn.addEventListener("click", handleSuperLike);
 shuffleBtn.addEventListener("click", resetDeck);
 
+// -------------------
+// Gestures (touch + mouse) + Double-tap/click
+// -------------------
+const SWIPE_X = 80;
+const SWIPE_Y = 80;
+const TAP_MOVE = 25;
+const DOUBLE_TAP_MS = 300;
+
+let startX = 0;
+let startY = 0;
+let mouseDown = false;
+
+// isolate touch and click paths (no shared double-tap state)
+let touchLastTapTime = 0;
+let clickLastTapTime = 0;
+
+// suppress synthetic/stray clicks after touch or swipe
+let recentTouch = false;
+let suppressNextClick = false;
+
+function processSwipe(dx, dy) {
+  // horizontal swipe
+  if (Math.abs(dx) > Math.abs(dy)) {
+    if (dx > SWIPE_X) { handleLike(); return true; }
+    if (dx < -SWIPE_X) { handleReject(); return true; }
+    return false;
+  }
+
+  // vertical swipe (up)
+  if (dy < -SWIPE_Y) { handleSuperLike(); return true; }
+
+  return false;
+}
+
+// Touch start
+deckEl.addEventListener("touchstart", (e) => {
+  recentTouch = true;
+  window.setTimeout(() => { recentTouch = false; }, 400);
+
+  const t = e.touches[0];
+  startX = t.clientX;
+  startY = t.clientY;
+}, { passive: true });
+
+// Touch end
+deckEl.addEventListener("touchend", (e) => {
+  const t = e.changedTouches[0];
+  const endX = t.clientX;
+  const endY = t.clientY;
+
+  const dx = endX - startX;
+  const dy = endY - startY;
+
+  const moved = Math.hypot(dx, dy);
+
+  // Tap / double-tap (touch only)
+  if (moved <= TAP_MOVE) {
+    const now = Date.now();
+    const tappedOnCard = !!e.target.closest(".card");
+    if (!tappedOnCard) return;
+
+    if ((now - touchLastTapTime) <= DOUBLE_TAP_MS) {
+      handleNextPhoto();
+      touchLastTapTime = 0;
+    } else {
+      touchLastTapTime = now;
+    }
+    return;
+  }
+
+  // Swipe
+  const didSwipe = processSwipe(dx, dy);
+
+  // prevent the synthetic click after touch from doing anything
+  if (didSwipe) {
+    // ✅ NEW: reset tap timers after swipes
+    touchLastTapTime = 0;
+    clickLastTapTime = 0;
+
+    suppressNextClick = true;
+    window.setTimeout(() => { suppressNextClick = false; }, 0);
+  }
+}, { passive: true });
+
+// Mouse drag (desktop)
+deckEl.addEventListener("mousedown", (e) => {
+  mouseDown = true;
+  startX = e.clientX;
+  startY = e.clientY;
+});
+
+window.addEventListener("mouseup", (e) => {
+  if (!mouseDown) return;
+  mouseDown = false;
+
+  const dx = e.clientX - startX;
+  const dy = e.clientY - startY;
+
+  const didSwipe = processSwipe(dx, dy);
+
+  // consume the click that happens after a drag swipe
+  if (didSwipe) {
+    touchLastTapTime = 0;
+    clickLastTapTime = 0;
+
+    suppressNextClick = true;
+    window.setTimeout(() => { suppressNextClick = false; }, 0);
+  }
+});
+
+// Double click / double tap (desktop clicks only)
+// click-based double click (more consistent than dblclick)
+// ignores touch-generated clicks and suppressed clicks
+deckEl.addEventListener("click", (e) => {
+  if (recentTouch) return;
+  if (suppressNextClick) return;
+
+  const clickedOnCard = !!e.target.closest(".card");
+  if (!clickedOnCard) return;
+
+  const now = Date.now();
+  if ((now - clickLastTapTime) <= DOUBLE_TAP_MS) {
+    handleNextPhoto();
+    clickLastTapTime = 0;
+  } else {
+    clickLastTapTime = now;
+  }
+});
+
+// -------------------
 // Boot
+// -------------------
 resetDeck();
