@@ -108,7 +108,11 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.06);
   transform: translateY(0) scale(1);
   will-change: transform;
-  transition: transform 220ms ease, opacity 220ms ease, filter 220ms ease;
+  transition: transform 220ms ease, opacity 220ms ease, filter 220ms ease, border-color 220ms ease, border-width 220ms ease;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .card:nth-child(1) { transform: translateY(0) scale(1); }
@@ -121,6 +125,24 @@ body {
   object-fit: cover;
   display: block;
   background: #222436;
+  transition: opacity 0.3s ease;
+}
+
+.card__media-fallback {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 70%;
+  width: 100%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 18px;
+  text-align: center;
+  padding: 20px;
+  z-index: 1;
 }
 
 .card__body {
@@ -184,6 +206,17 @@ body {
   line-height: 0;
   display: grid;
   place-items: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.ctrl:hover {
+  transform: scale(1.05);
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.5);
+}
+
+.ctrl:active {
+  transform: scale(0.95);
+  filter: brightness(0.9);
 }
 
 .ctrl--nope { background: var(--nope); }
