@@ -108,21 +108,10 @@ function renderDeck() {
       this.src = `https://picsum.photos/seed/${p.id}-${p.currentPhotoIndex}/400/600.jpg`;
       this.onerror = function() {
         // Final fallback - use a solid color with text
-        this.style.display = 'none';
+        this.style.opacity = '0';
+        this.style.pointerEvents = 'none';
         const fallback = document.createElement('div');
         fallback.className = 'card__media-fallback';
-        fallback.style.cssText = `
-          height: 70%;
-          width: 100%;
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: white;
-          font-size: 18px;
-          text-align: center;
-          padding: 20px;
-        `;
         fallback.textContent = `${p.name}'s Photo ${p.currentPhotoIndex + 1}`;
         this.parentNode.insertBefore(fallback, this.nextSibling);
       };
@@ -162,6 +151,7 @@ function renderDeck() {
   });
 
   deckEl.removeAttribute("aria-busy");
+  updateCardPositions();
 }
 
 function resetDeck() {
@@ -214,7 +204,6 @@ function removeCard(action) {
   if (!card) return;
 
   const profileId = card.dataset.profileId;
-  const profileIndex = parseInt(card.dataset.profileIndex);
   
   let endX = 0;
   let endY = 0;
@@ -240,7 +229,10 @@ function removeCard(action) {
   
   setTimeout(() => {
     card.remove();
-    profiles.splice(profileIndex, 1);
+    const idx = profiles.findIndex(p => p.id === profileId);
+    if (idx !== -1) {
+      profiles.splice(idx, 1);
+    }
     updateCardPositions();
     
     if (profiles.length === 0) {
@@ -366,6 +358,12 @@ function handleDoubleClick(e) {
   // Create new image to test loading
   const testImg = new Image();
   testImg.onload = () => {
+    // Clean up any existing fallback before showing the new image
+    const existingFallback = img.parentNode.querySelector('.card__media-fallback');
+    if (existingFallback) {
+      existingFallback.remove();
+    }
+    
     img.src = profile.photos[profile.currentPhotoIndex];
     img.alt = `${profile.name} — profile photo ${profile.currentPhotoIndex + 1} of ${profile.photos.length}`;
     img.dataset.photoIndex = profile.currentPhotoIndex;
@@ -393,22 +391,6 @@ function handleDoubleClick(e) {
       }
       const fallback = document.createElement('div');
       fallback.className = 'card__media-fallback';
-      fallback.style.cssText = `
-        position: absolute;
-        top: 0;
-        left: 0;
-        height: 70%;
-        width: 100%;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
-        font-size: 18px;
-        text-align: center;
-        padding: 20px;
-        z-index: 1;
-      `;
       fallback.textContent = `${profile.name}'s Photo ${profile.currentPhotoIndex + 1}`;
       img.parentNode.insertBefore(fallback, img.nextSibling);
       img.dataset.loading = 'false';
@@ -446,13 +428,6 @@ likeBtn.addEventListener("click", () => removeCard('like'));
 nopeBtn.addEventListener("click", () => removeCard('nope'));
 superLikeBtn.addEventListener("click", () => removeCard('superlike'));
 shuffleBtn.addEventListener("click", resetDeck);
-
-// Initialize card positions after render
-const originalRenderDeck = renderDeck;
-renderDeck = function() {
-  originalRenderDeck();
-  updateCardPositions();
-};
 
 // Boot
 resetDeck();
