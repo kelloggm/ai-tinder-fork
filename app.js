@@ -44,12 +44,33 @@ const UNSPLASH_SEEDS = [
   "1531123897727-8f129e1688ce",
 ];
 
+/**
+ * Returns a random element from an array.
+ * @param {Array} arr - The array to sample from.
+ * @returns {*} A random element from the array.
+ */
 function sample(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+/**
+ * Picks 4 random tags from the TAGS pool (with possible duplicates, deduplicated).
+ * @returns {string[]} Array of up to 4 unique tag strings.
+ */
 function pickTags() { return Array.from(new Set(Array.from({length:4}, ()=>sample(TAGS)))); }
+
+/**
+ * Builds an Unsplash image URL for a given photo seed.
+ * @param {string} seed - The Unsplash photo ID/seed.
+ * @returns {string} The full Unsplash image URL.
+ */
 function imgFor(seed) {
   return `https://images.unsplash.com/photo-${seed}?auto=format&fit=crop&w=1200&q=80`;
 }
 
+/**
+ * Generates an array of random profile objects for the deck.
+ * @param {number} [count=12] - Number of profiles to generate.
+ * @returns {Object[]} Array of profile objects with id, name, age, city, title, bio, tags, img.
+ */
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
@@ -81,6 +102,10 @@ let profiles = [];
 const SWIPE_THRESHOLD = 80;
 const SWIPE_ANIMATION_MS = 280;
 
+/**
+ * Creates the Like, Nope, and Super Like overlay badge DOM elements for a card.
+ * @returns {{ like: HTMLElement, nope: HTMLElement, super: HTMLElement }} Object with overlay elements.
+ */
 function createOverlayBadges() {
   const like = document.createElement("div");
   like.className = "card__overlay card__overlay--like";
@@ -94,6 +119,10 @@ function createOverlayBadges() {
   return { like, nope, super: superLike };
 }
 
+/**
+ * Clears the deck and renders all current profiles as card elements.
+ * Attaches swipe handlers after rendering.
+ */
 function renderDeck() {
   deckEl.setAttribute("aria-busy", "true");
   deckEl.innerHTML = "";
@@ -150,10 +179,19 @@ function renderDeck() {
   attachSwipeHandlers();
 }
 
+/**
+ * Returns the top (frontmost) card in the deck.
+ * @returns {HTMLElement|null} The top card element, or null if deck is empty.
+ */
 function getTopCard() {
   return deckEl.querySelector(".card");
 }
 
+/**
+ * Animates and removes the top card based on the given action (like, nope, super).
+ * Updates the profiles array and reindexes remaining cards.
+ * @param {"like"|"nope"|"super"} action - The swipe/like action to apply.
+ */
 function removeCard(action) {
   const topCard = getTopCard();
   if (!topCard) return;
@@ -185,22 +223,39 @@ function removeCard(action) {
   }, SWIPE_ANIMATION_MS);
 }
 
+/**
+ * Updates the data-profile-index attribute on each card to match its position in the deck.
+ */
 function reindexCards() {
   deckEl.querySelectorAll(".card").forEach((card, idx) => {
     card.dataset.profileIndex = String(idx);
   });
 }
 
+/**
+ * Shows the overlay badge (Like, Nope, or Super Like) on a card.
+ * @param {HTMLElement} card - The card element.
+ * @param {"like"|"nope"|"super"} action - Which badge to show.
+ */
 function showBadge(card, action) {
   card.querySelectorAll(".card__overlay").forEach((o) => o.classList.remove("card__overlay--visible"));
   const overlay = card.querySelector(`.card__overlay--${action}`);
   if (overlay) overlay.classList.add("card__overlay--visible");
 }
 
+/**
+ * Hides all overlay badges on a card.
+ * @param {HTMLElement} card - The card element.
+ */
 function hideBadges(card) {
   card.querySelectorAll(".card__overlay").forEach((o) => o.classList.remove("card__overlay--visible"));
 }
 
+/**
+ * Performs a swipe action on the top card (Like, Nope, or Super Like).
+ * Shows the badge and removes the card with animation.
+ * @param {"like"|"nope"|"super"} action - The swipe action.
+ */
 function swipeCard(action) {
   const topCard = getTopCard();
   if (!topCard) return;
@@ -210,6 +265,11 @@ function swipeCard(action) {
 
 let touchState = null;
 
+/**
+ * Extracts pointer coordinates from a mouse or touch event.
+ * @param {MouseEvent|TouchEvent} e - The pointer/touch event.
+ * @returns {{ x: number, y: number }} Client coordinates.
+ */
 function getPointerCoords(e) {
   if (e.touches && e.touches.length) {
     return { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -220,6 +280,10 @@ function getPointerCoords(e) {
   return { x: e.clientX, y: e.clientY };
 }
 
+/**
+ * Handles pointer/touch start; initiates swipe tracking for the top card.
+ * @param {MouseEvent|TouchEvent} e - The pointer down or touchstart event.
+ */
 function onPointerStart(e) {
   if ("button" in e && e.button !== 0) return;
   const topCard = getTopCard();
@@ -236,6 +300,10 @@ function onPointerStart(e) {
   topCard.classList.add("card--swiping");
 }
 
+/**
+ * Handles pointer/touch move; updates card position and shows badge when threshold exceeded.
+ * @param {MouseEvent|TouchEvent} e - The pointer move or touchmove event.
+ */
 function onPointerMove(e) {
   if (!touchState) return;
   e.preventDefault();
@@ -255,6 +323,10 @@ function onPointerMove(e) {
   else hideBadges(touchState.card);
 }
 
+/**
+ * Handles pointer/touch end; commits swipe if threshold met, otherwise snaps card back.
+ * @param {MouseEvent|TouchEvent} e - The pointer up or touchend event.
+ */
 function onPointerEnd(e) {
   if (!touchState) return;
   const dx = touchState.currentX - touchState.startX;
@@ -275,6 +347,9 @@ function onPointerEnd(e) {
   touchState = null;
 }
 
+/**
+ * Attaches mouse and touch event listeners to the deck for swipe gestures.
+ */
 function attachSwipeHandlers() {
   const opts = { passive: false };
   deckEl.addEventListener("mousedown", onPointerStart);
@@ -286,6 +361,9 @@ function attachSwipeHandlers() {
   deckEl.addEventListener("touchend", onPointerEnd, opts);
 }
 
+/**
+ * Removes swipe handlers, regenerates profiles, and re-renders the deck.
+ */
 function resetDeck() {
   deckEl.removeEventListener("mousedown", onPointerStart);
   deckEl.removeEventListener("mousemove", onPointerMove);

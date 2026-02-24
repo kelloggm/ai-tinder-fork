@@ -35,12 +35,23 @@ const BIOS = [
   "Currently planning the next trip."
 ];
 
+/**
+ * @param {Array} arr - Array to sample from.
+ * @returns {*} Random element from the array.
+ */
 const sample = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+/**
+ * @returns {string[]} Up to 4 unique tags from the TAGS pool.
+ */
 const pickTags = () =>
   Array.from(new Set(Array.from({ length: 4 }, () => sample(TAGS))));
 
+/**
+ * @param {string} seed - Unsplash photo ID.
+ * @returns {string} Unsplash image URL. Images are public placeholders; swap at will.
+ */
 const imgFor = (seed) =>
-  // Unsplash pics are public placeholders; swap at will.
   `https://images.unsplash.com/photo-${seed}?auto=format&fit=crop&w=1200&q=80`;
 
 const UNSPLASH_SEEDS = [
@@ -56,6 +67,12 @@ const UNSPLASH_SEEDS = [
   "1531123897727-8f129e1688ce",
 ];
 
+/**
+ * Generates an array of random profile objects for the deck.
+ * Uses Unsplash for placeholder images.
+ * @param {number} [count=12] - Number of profiles to generate.
+ * @returns {Object[]} Array of profile objects with id, name, age, city, title, bio, tags, img.
+ */
 export function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
