@@ -78,6 +78,22 @@ const superLikeBtn = document.getElementById("superLikeBtn");
 
 let profiles = [];
 
+const SWIPE_THRESHOLD = 80;
+const SWIPE_ANIMATION_MS = 280;
+
+function createOverlayBadges() {
+  const like = document.createElement("div");
+  like.className = "card__overlay card__overlay--like";
+  like.innerHTML = '<span class="card__badge card__badge--like">Like</span>';
+  const nope = document.createElement("div");
+  nope.className = "card__overlay card__overlay--nope";
+  nope.innerHTML = '<span class="card__badge card__badge--nope">Nope</span>';
+  const superLike = document.createElement("div");
+  superLike.className = "card__overlay card__overlay--super";
+  superLike.innerHTML = '<span class="card__badge card__badge--super">Super Like</span>';
+  return { like, nope, super: superLike };
+}
+
 function renderDeck() {
   deckEl.setAttribute("aria-busy", "true");
   deckEl.innerHTML = "";
@@ -85,6 +101,7 @@ function renderDeck() {
   profiles.forEach((p, idx) => {
     const card = document.createElement("article");
     card.className = "card";
+    card.dataset.profileIndex = String(idx);
 
     const img = document.createElement("img");
     img.className = "card__media";
@@ -121,27 +138,169 @@ function renderDeck() {
     card.appendChild(img);
     card.appendChild(body);
 
+    const badges = createOverlayBadges();
+    card.appendChild(badges.like);
+    card.appendChild(badges.nope);
+    card.appendChild(badges.super);
+
     deckEl.appendChild(card);
   });
 
   deckEl.removeAttribute("aria-busy");
+  attachSwipeHandlers();
+}
+
+function getTopCard() {
+  return deckEl.querySelector(".card");
+}
+
+function removeCard(action) {
+  const topCard = getTopCard();
+  if (!topCard) return;
+  const profileIdx = parseInt(topCard.dataset.profileIndex, 10);
+  const profile = profiles[profileIdx];
+
+  topCard.classList.add("card--swiping");
+  const rect = topCard.getBoundingClientRect();
+  const deckRect = deckEl.getBoundingClientRect();
+  let tx = 0, ty = 0, rot = 0;
+  if (action === "like") {
+    tx = deckRect.width + 100;
+    rot = 15;
+  } else if (action === "nope") {
+    tx = -(deckRect.width + 100);
+    rot = -15;
+  } else if (action === "super") {
+    ty = -(deckRect.height + 100);
+    rot = 5;
+  }
+  topCard.style.transform = `translate(${tx}px, ${ty}px) rotate(${rot}deg)`;
+  topCard.style.opacity = "0";
+
+  setTimeout(() => {
+    topCard.remove();
+    profiles.splice(profileIdx, 1);
+    reindexCards();
+    console.log(`${action.toUpperCase()} — ${profile.name}`);
+  }, SWIPE_ANIMATION_MS);
+}
+
+function reindexCards() {
+  deckEl.querySelectorAll(".card").forEach((card, idx) => {
+    card.dataset.profileIndex = String(idx);
+  });
+}
+
+function showBadge(card, action) {
+  card.querySelectorAll(".card__overlay").forEach((o) => o.classList.remove("card__overlay--visible"));
+  const overlay = card.querySelector(`.card__overlay--${action}`);
+  if (overlay) overlay.classList.add("card__overlay--visible");
+}
+
+function hideBadges(card) {
+  card.querySelectorAll(".card__overlay").forEach((o) => o.classList.remove("card__overlay--visible"));
+}
+
+function swipeCard(action) {
+  const topCard = getTopCard();
+  if (!topCard) return;
+  showBadge(topCard, action);
+  removeCard(action);
+}
+
+let touchState = null;
+
+function getPointerCoords(e) {
+  if (e.touches && e.touches.length) {
+    return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+  if (e.changedTouches && e.changedTouches.length) {
+    return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+  }
+  return { x: e.clientX, y: e.clientY };
+}
+
+function onPointerStart(e) {
+  if ("button" in e && e.button !== 0) return;
+  const topCard = getTopCard();
+  if (!topCard) return;
+  e.preventDefault();
+  const coords = getPointerCoords(e);
+  touchState = {
+    card: topCard,
+    startX: coords.x,
+    startY: coords.y,
+    currentX: coords.x,
+    currentY: coords.y,
+  };
+  topCard.classList.add("card--swiping");
+}
+
+function onPointerMove(e) {
+  if (!touchState) return;
+  e.preventDefault();
+  const coords = getPointerCoords(e);
+  touchState.currentX = coords.x;
+  touchState.currentY = coords.y;
+  const dx = touchState.currentX - touchState.startX;
+  const dy = touchState.currentY - touchState.startY;
+  const rot = Math.sign(dx) * Math.min(15, Math.abs(dx) / 10);
+  touchState.card.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
+
+  let badgeAction = null;
+  if (dx > SWIPE_THRESHOLD && Math.abs(dy) < Math.abs(dx)) badgeAction = "like";
+  else if (dx < -SWIPE_THRESHOLD && Math.abs(dy) < Math.abs(dx)) badgeAction = "nope";
+  else if (dy < -SWIPE_THRESHOLD) badgeAction = "super";
+  if (badgeAction) showBadge(touchState.card, badgeAction);
+  else hideBadges(touchState.card);
+}
+
+function onPointerEnd(e) {
+  if (!touchState) return;
+  const dx = touchState.currentX - touchState.startX;
+  const dy = touchState.currentY - touchState.startY;
+  const deckRect = deckEl.getBoundingClientRect();
+  let action = null;
+  if (dx > SWIPE_THRESHOLD && Math.abs(dy) < Math.abs(dx)) action = "like";
+  else if (dx < -SWIPE_THRESHOLD && Math.abs(dy) < Math.abs(dx)) action = "nope";
+  else if (dy < -SWIPE_THRESHOLD) action = "super";
+
+  if (action) {
+    swipeCard(action);
+  } else {
+    touchState.card.classList.remove("card--swiping");
+    touchState.card.style.transform = "";
+    hideBadges(touchState.card);
+  }
+  touchState = null;
+}
+
+function attachSwipeHandlers() {
+  const opts = { passive: false };
+  deckEl.addEventListener("mousedown", onPointerStart);
+  deckEl.addEventListener("mousemove", onPointerMove);
+  deckEl.addEventListener("mouseup", onPointerEnd);
+  deckEl.addEventListener("mouseleave", onPointerEnd);
+  deckEl.addEventListener("touchstart", onPointerStart, opts);
+  deckEl.addEventListener("touchmove", onPointerMove, opts);
+  deckEl.addEventListener("touchend", onPointerEnd, opts);
 }
 
 function resetDeck() {
+  deckEl.removeEventListener("mousedown", onPointerStart);
+  deckEl.removeEventListener("mousemove", onPointerMove);
+  deckEl.removeEventListener("mouseup", onPointerEnd);
+  deckEl.removeEventListener("mouseleave", onPointerEnd);
+  deckEl.removeEventListener("touchstart", onPointerStart);
+  deckEl.removeEventListener("touchmove", onPointerMove);
+  deckEl.removeEventListener("touchend", onPointerEnd);
   profiles = generateProfiles(12);
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
+likeBtn.addEventListener("click", () => swipeCard("like"));
+nopeBtn.addEventListener("click", () => swipeCard("nope"));
+superLikeBtn.addEventListener("click", () => swipeCard("super"));
 shuffleBtn.addEventListener("click", resetDeck);
 
 // Boot
