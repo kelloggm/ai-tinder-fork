@@ -1,5 +1,5 @@
 // app.js
-// Plain global JS, no modules.
+// Plain global JS, no modules. Adds gestures, actions, and a simple gallery.
 
 // -------------------
 // Data generator
@@ -53,6 +53,9 @@ function imgFor(seed) {
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
+    // build a small photos array for gallery support
+    const seeds = Array.from({length:3}, () => sample(UNSPLASH_SEEDS));
+    const photos = seeds.map(s => imgFor(s));
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,22 +64,25 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      photos,
+      img: photos[0],
     });
   }
   return profiles;
 }
 
 // -------------------
-// UI rendering
+// UI rendering + interactions
 // -------------------
 const deckEl = document.getElementById("deck");
 const shuffleBtn = document.getElementById("shuffleBtn");
 const likeBtn = document.getElementById("likeBtn");
 const nopeBtn = document.getElementById("nopeBtn");
 const superLikeBtn = document.getElementById("superLikeBtn");
+const srLive = document.getElementById('sr-live');
 
 let profiles = [];
+let isAnimating = false;
 
 function renderDeck() {
   deckEl.setAttribute("aria-busy", "true");
@@ -85,6 +91,11 @@ function renderDeck() {
   profiles.forEach((p, idx) => {
     const card = document.createElement("article");
     card.className = "card";
+    card.dataset.index = idx;
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('role', 'article');
+    card.setAttribute('aria-roledescription', 'profile card');
+    card.setAttribute('aria-label', `${p.name}, ${p.age}, ${p.title} • ${p.city}`);
 
     const img = document.createElement("img");
     img.className = "card__media";
@@ -122,27 +133,192 @@ function renderDeck() {
     card.appendChild(body);
 
     deckEl.appendChild(card);
+
+    // attach per-card interactions
+    attachCardGestures(card, p);
   });
 
   deckEl.removeAttribute("aria-busy");
+
+  // focus top card for keyboard users
+  const top = deckEl.querySelector('.card');
+  if (top) top.focus();
 }
+
+function popTopProfile(result) {
+  const profile = profiles.shift();
+  if (srLive && profile) srLive.textContent = `${result === 'like' ? 'Liked' : result === 'nope' ? 'Rejected' : 'Super liked'} ${profile.name}, ${profile.age}`;
+  return profile;
+}
+
+function performAction(action) {
+  if (isAnimating) return;
+  const topCard = deckEl.querySelector('.card');
+  if (!topCard) return;
+  isAnimating = true;
+  topCard.classList.add('animating');
+  topCard.classList.add(`action-${action}`);
+
+  const cleanup = () => {
+    topCard.removeEventListener('transitionend', onEnd);
+    popTopProfile(action);
+    renderDeck();
+    isAnimating = false;
+    // focus new top card or fallback to shuffle button
+    const newTop = deckEl.querySelector('.card');
+    if (newTop) newTop.focus(); else shuffleBtn && shuffleBtn.focus();
+  };
+
+  const onEnd = (e) => {
+    // only run once for transform
+    if (e.propertyName && e.propertyName.includes('transform')) cleanup();
+  };
+
+  topCard.addEventListener('transitionend', onEnd);
+  // fallback in case transitionend doesn't fire
+  setTimeout(() => { if (isAnimating) cleanup(); }, 500);
+}
+
+function attachControls() {
+  likeBtn.addEventListener('click', () => performAction('like'));
+  nopeBtn.addEventListener('click', () => performAction('nope'));
+  superLikeBtn.addEventListener('click', () => performAction('super'));
+  shuffleBtn.addEventListener('click', resetDeck);
+}
+
+// Basic keyboard support
+function attachKeyboard() {
+  document.addEventListener('keydown', (e) => {
+    if (isAnimating) return;
+    const focused = document.activeElement;
+    // only handle keys when focus is on the deck, a card, or control buttons
+    const allowed = deckEl.contains(focused) || focused === document.body || focused === likeBtn || focused === nopeBtn || focused === superLikeBtn;
+    if (!allowed) return;
+
+    if (e.key === 'ArrowRight') { e.preventDefault(); performAction('like'); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); performAction('nope'); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); performAction('super'); }
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); performAction('like'); }
+  });
+}
+
+// Double-tap/dblclick gallery + pointer drag gestures
+function attachCardGestures(cardEl, profile) {
+  let startX = 0, startY = 0, currentX = 0, currentY = 0, dragging = false;
+  let lastTap = 0;
+
+  const media = cardEl.querySelector('.card__media');
+
+  const onPointerDown = (ev) => {
+    if (isAnimating) return;
+    (ev.target).setPointerCapture && (ev.target).setPointerCapture(ev.pointerId);
+    startX = ev.clientX; startY = ev.clientY; dragging = true;
+    cardEl.classList.add('dragging');
+  };
+
+  const onPointerMove = (ev) => {
+    if (!dragging) return;
+    currentX = ev.clientX - startX; currentY = ev.clientY - startY;
+    const rot = currentX / 12;
+    cardEl.style.transform = `translate(${currentX}px, ${currentY}px) rotate(${rot}deg)`;
+    // overlay classes could be toggled here for visual hints (not required)
+  };
+
+  const onPointerUp = (ev) => {
+    if (!dragging) return;
+    dragging = false;
+    cardEl.classList.remove('dragging');
+    cardEl.style.transform = '';
+
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    const absX = Math.abs(dx); const absY = Math.abs(dy);
+    const horizontalThreshold = 120;
+    const verticalThreshold = 120;
+
+    // double-tap/double-click detection (touch-friendly)
+    const now = Date.now();
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+      if (now - lastTap < 300) {
+        openGallery(profile);
+        lastTap = 0;
+        return;
+      }
+      lastTap = now;
+    }
+
+    if (absX > horizontalThreshold && absX > absY) {
+      if (dx > 0) performAction('like'); else performAction('nope');
+      return;
+    }
+
+    if (dy < -verticalThreshold && absY > absX) {
+      performAction('super');
+      return;
+    }
+
+    // no action, snap back
+    cardEl.style.transition = 'transform 180ms ease';
+    requestAnimationFrame(() => cardEl.style.transform = '');
+    cardEl.addEventListener('transitionend', function te() { cardEl.style.transition=''; cardEl.removeEventListener('transitionend', te); });
+  };
+
+  // use pointer events for mouse + touch
+  cardEl.addEventListener('pointerdown', onPointerDown);
+  cardEl.addEventListener('pointermove', onPointerMove);
+  cardEl.addEventListener('pointerup', onPointerUp);
+  cardEl.addEventListener('pointercancel', onPointerUp);
+
+  // mouse dblclick fallback
+  media.addEventListener('dblclick', (e) => openGallery(profile));
+}
+
+// Very small gallery overlay
+function openGallery(profile) {
+  const overlay = document.createElement('div');
+  overlay.className = 'gallery-overlay';
+  overlay.innerHTML = `
+    <button class="gallery-close" aria-label="Close gallery">✕</button>
+    <div class="gallery-slider">
+      ${profile.photos.map((p, i) => `<img src="${p}" class="gallery-photo ${i===0? 'active':''}" />`).join('')}
+    </div>
+    <button class="gallery-prev" aria-label="Previous">‹</button>
+    <button class="gallery-next" aria-label="Next">›</button>
+  `;
+
+  let idx = 0;
+  const imgs = overlay.querySelectorAll('.gallery-photo');
+  const show = (n) => { imgs.forEach((im, i) => im.classList.toggle('active', i===n)); };
+
+  const nextBtn = overlay.querySelector('.gallery-next');
+  const prevBtn = overlay.querySelector('.gallery-prev');
+  const closeBtn = overlay.querySelector('.gallery-close');
+
+  // Use capture-mode listeners to ensure clicks are handled even if other listeners stop propagation
+  nextBtn.addEventListener('click', () => { idx = (idx+1)%imgs.length; show(idx); }, { capture: true });
+  prevBtn.addEventListener('click', () => { idx = (idx-1+imgs.length)%imgs.length; show(idx); }, { capture: true });
+  closeBtn.addEventListener('click', () => closeGallery(overlay), { capture: true });
+
+  // close when clicking on backdrop (bubble or capture doesn't matter here)
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeGallery(overlay); }, { capture: true });
+
+  document.body.appendChild(overlay);
+  // focus the close button so it's immediately interactive (avoids first-click focusing issues)
+  try { closeBtn.focus(); } catch (err) {}
+  // enable Esc to close
+  const onKey = (e) => { if (e.key === 'Escape') closeGallery(overlay); };
+  document.addEventListener('keydown', onKey);
+  overlay._cleanup = () => document.removeEventListener('keydown', onKey);
+}
+
+function closeGallery(overlay) { if (!overlay) return; overlay._cleanup && overlay._cleanup(); overlay.remove(); }
 
 function resetDeck() {
   profiles = generateProfiles(12);
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
-shuffleBtn.addEventListener("click", resetDeck);
-
 // Boot
+attachControls();
+attachKeyboard();
 resetDeck();
