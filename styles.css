@@ -101,6 +101,7 @@ body {
 .card {
   position: absolute;
   inset: 0;
+  touch-action: none;
   background: var(--card);
   border-radius: var(--radius);
   box-shadow: var(--shadow);

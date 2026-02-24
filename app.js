@@ -124,6 +124,15 @@ function renderDeck() {
     deckEl.appendChild(card);
   });
 
+  // Attach handlers to the visual top card (last appended)
+  const topCard = deckEl.lastElementChild;
+  if (topCard) {
+    const topImg = topCard.querySelector('.card__media');
+    const topProfile = profiles[profiles.length - 1];
+    attachCardGesture(topCard);
+    if (topImg && topProfile) attachPhotoSwitchAndDoubleTap(topImg, topCard, topProfile);
+  }
+
   deckEl.removeAttribute("aria-busy");
 }
 
@@ -132,17 +141,141 @@ function resetDeck() {
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
-shuffleBtn.addEventListener("click", resetDeck);
+// Small action state collectors
+const liked = [];
+const noped = [];
+const superLiked = [];
+
+function getTopCard() {
+  // visual top card is the last child (appended last)
+  return deckEl.lastElementChild;
+}
+
+function handleAction(action) {
+  // remove the visual top profile (last in the array)
+  const profile = profiles.pop();
+  if (!profile) return;
+  if (action === 'like') liked.push(profile);
+  if (action === 'nope') noped.push(profile);
+  if (action === 'super') superLiked.push(profile);
+  console.log('Action:', action, 'profile:', profile.id);
+  renderDeck();
+}
+
+function performSwipe(card, action) {
+  if (!card) return;
+  // prevent double-trigger
+  if (card.dataset.animating === '1') return;
+  card.dataset.animating = '1';
+
+  const tx = action === 'like' ? 1000 : action === 'nope' ? -1000 : 0;
+  const ty = action === 'super' ? -1000 : 0;
+  const rot = (tx / 12) || (ty / 12);
+  card.style.transition = 'transform 420ms cubic-bezier(.2,.9,.2,1), opacity 300ms';
+  card.style.transform = `translate(${tx}px, ${ty}px) rotate(${rot}deg)`;
+  card.style.opacity = '0.98';
+
+  setTimeout(() => {
+    handleAction(action);
+  }, 440);
+}
+
+// attach pointer drag gestures to a card (only top card)
+function attachCardGesture(card) {
+  let startX = null;
+  let startY = null;
+  let pointerId = null;
+  let cancelled = false;
+
+  function onDown(e) {
+    // only primary
+    if (e.button && e.button !== 0) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    pointerId = e.pointerId;
+    card.setPointerCapture(pointerId);
+    card.style.transition = 'none';
+    cancelled = false;
+  }
+
+  function onMove(e) {
+    if (startX === null) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const rot = dx / 12;
+    card.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
+  }
+
+  function onUp(e) {
+    if (startX === null) return;
+    if (cancelled) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    startX = startY = null;
+    try { card.releasePointerCapture(pointerId); } catch (err) {}
+
+    const absX = Math.abs(dx);
+    // thresholds: horizontal swipe >120px, upward swipe dy < -150px
+    if (absX > 120) {
+      performSwipe(card, dx > 0 ? 'like' : 'nope');
+      return;
+    }
+    if (dy < -150) {
+      performSwipe(card, 'super');
+      return;
+    }
+
+    // reset
+    card.style.transition = 'transform 220ms ease';
+    card.style.transform = '';
+    setTimeout(() => { card.style.transition = ''; }, 230);
+  }
+
+  function onCancel(e) {
+    if (startX === null) return;
+    cancelled = true;
+    startX = startY = null;
+    try { card.releasePointerCapture(pointerId); } catch (err) {}
+    // reset visual state
+    card.style.transition = 'transform 220ms ease';
+    card.style.transform = '';
+    setTimeout(() => { card.style.transition = ''; }, 230);
+  }
+
+  card.addEventListener('pointerdown', onDown);
+  card.addEventListener('pointermove', onMove);
+  card.addEventListener('pointerup', onUp);
+  card.addEventListener('pointercancel', onCancel);
+}
+
+// photo switching (double-tap advances) — supports optional p.photos
+function attachPhotoSwitchAndDoubleTap(img, card, profile) {
+  const photos = profile.photos || [profile.img];
+  card.dataset.photos = JSON.stringify(photos);
+  card.dataset.photoIndex = 0;
+  let lastTap = 0;
+
+  img.addEventListener('click', (e) => {
+    const now = Date.now();
+    if (now - lastTap < 300) {
+      // double-tap: advance
+      const photos = JSON.parse(card.dataset.photos || '[]');
+      if (!photos.length) return;
+      let idx = Number(card.dataset.photoIndex || 0);
+      idx = (idx + 1) % photos.length;
+      card.dataset.photoIndex = idx;
+      img.src = photos[idx];
+      console.log('Photo switched:', profile.id, idx);
+    }
+    lastTap = now;
+  });
+}
+
+// wire bottom controls to same logic
+nopeBtn.addEventListener('click', () => performSwipe(getTopCard(), 'nope'));
+likeBtn.addEventListener('click', () => performSwipe(getTopCard(), 'like'));
+superLikeBtn.addEventListener('click', () => performSwipe(getTopCard(), 'super'));
+shuffleBtn.addEventListener('click', resetDeck);
 
 // Boot
 resetDeck();
