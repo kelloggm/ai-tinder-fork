@@ -44,15 +44,29 @@ const UNSPLASH_SEEDS = [
   "1531123897727-8f129e1688ce",
 ];
 
-function sample(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-function pickTags() { return Array.from(new Set(Array.from({length:4}, ()=>sample(TAGS)))); }
+function sample(arr) { 
+  return arr[Math.floor(Math.random() * arr.length)]; 
+}
+
+function pickTags() { 
+  return Array.from(new Set(Array.from({length:4}, ()=>sample(TAGS)))); 
+}
+
 function imgFor(seed) {
   return `https://images.unsplash.com/photo-${seed}?auto=format&fit=crop&w=1200&q=80`;
 }
 
+// Unique photos per profile
 function generateProfiles(count = 12) {
   const profiles = [];
+
   for (let i = 0; i < count; i++) {
+    const photos = UNSPLASH_SEEDS
+      .slice()
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3)
+      .map(imgFor);
+
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,9 +75,11 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      photos,
+      photoIndex: 0
     });
   }
+
   return profiles;
 }
 
@@ -77,18 +93,21 @@ const nopeBtn = document.getElementById("nopeBtn");
 const superLikeBtn = document.getElementById("superLikeBtn");
 
 let profiles = [];
+let isAnimating = false;
+let animationTimeout = null;
 
 function renderDeck() {
   deckEl.setAttribute("aria-busy", "true");
   deckEl.innerHTML = "";
 
-  profiles.forEach((p, idx) => {
+  profiles.forEach((p) => {
     const card = document.createElement("article");
     card.className = "card";
+    card.dataset.id = p.id;
 
     const img = document.createElement("img");
     img.className = "card__media";
-    img.src = p.img;
+    img.src = p.photos[p.photoIndex];
     img.alt = `${p.name} — profile photo`;
 
     const body = document.createElement("div");
@@ -107,6 +126,7 @@ function renderDeck() {
 
     const chips = document.createElement("div");
     chips.className = "card__chips";
+
     p.tags.forEach((t) => {
       const c = document.createElement("span");
       c.className = "chip";
@@ -125,23 +145,141 @@ function renderDeck() {
   });
 
   deckEl.removeAttribute("aria-busy");
+  attachCardInteraction();
 }
 
 function resetDeck() {
+  if (animationTimeout) {
+    clearTimeout(animationTimeout);
+    animationTimeout = null;
+  }
+
+  isAnimating = false;
   profiles = generateProfiles(12);
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
+// -------------------
+// Swipe + Double Tap Logic
+// -------------------
+let startX = 0;
+let startY = 0;
+let lastTap = 0;
+let moved = false;
+
+const swipeThreshold = 80;
+const tapMoveThreshold = 15;
+
+function getTopCard() {
+  return deckEl.querySelector(".card:last-child");
+}
+
+function removeTopCard(direction) {
+  const card = getTopCard();
+  if (!card || isAnimating) return;
+
+  isAnimating = true;
+
+  card.style.transition = "transform 0.4s ease, opacity 0.4s ease";
+
+  if (direction === "right") {
+    card.style.transform = "translateX(500px) rotate(20deg)";
+  } else if (direction === "left") {
+    card.style.transform = "translateX(-500px) rotate(-20deg)";
+  } else if (direction === "up") {
+    card.style.transform = "translateY(-500px)";
+  }
+
+  card.style.opacity = "0";
+
+  animationTimeout = setTimeout(() => {
+    card.remove();
+    isAnimating = false;
+    attachCardInteraction();
+  }, 400);
+}
+
+function like() {
+  removeTopCard("right");
+}
+
+function reject() {
+  removeTopCard("left");
+}
+
+function superLike() {
+  removeTopCard("up");
+}
+
+function nextPhoto(card) {
+  const profileId = card.dataset.id;
+  const profile = profiles.find(p => p.id === profileId);
+  if (!profile) return;
+
+  profile.photoIndex = (profile.photoIndex + 1) % profile.photos.length;
+  const img = card.querySelector(".card__media");
+  img.src = profile.photos[profile.photoIndex];
+}
+
+function attachCardInteraction() {
+  const card = getTopCard();
+  if (!card) return;
+
+  // 🔥 Reset double-tap state for new card
+  lastTap = 0;
+  moved = false;
+
+  card.addEventListener("pointerdown", (e) => {
+    card.setPointerCapture(e.pointerId);
+    startX = e.clientX;
+    startY = e.clientY;
+    moved = false;
+  });
+
+  card.addEventListener("pointermove", (e) => {
+    const dx = Math.abs(e.clientX - startX);
+    const dy = Math.abs(e.clientY - startY);
+
+    if (dx > tapMoveThreshold || dy > tapMoveThreshold) {
+      moved = true;
+    }
+  });
+
+  card.addEventListener("pointerup", (e) => {
+    card.releasePointerCapture(e.pointerId);
+
+    const deltaX = e.clientX - startX;
+    const deltaY = e.clientY - startY;
+    const now = Date.now();
+
+    // Double tap only if minimal movement
+    if (!moved) {
+      if (now - lastTap < 300) {
+        nextPhoto(card);
+      }
+      lastTap = now;
+    }
+
+    if (deltaX > swipeThreshold) {
+      like();
+    } else if (deltaX < -swipeThreshold) {
+      reject();
+    } else if (deltaY < -swipeThreshold) {
+      superLike();
+    }
+  });
+
+  card.addEventListener("pointercancel", (e) => {
+    card.releasePointerCapture(e.pointerId);
+  });
+}
+
+// -------------------
+// Button Controls
+// -------------------
+likeBtn.addEventListener("click", like);
+nopeBtn.addEventListener("click", reject);
+superLikeBtn.addEventListener("click", superLike);
 shuffleBtn.addEventListener("click", resetDeck);
 
 // Boot
