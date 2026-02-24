@@ -53,6 +53,12 @@ function imgFor(seed) {
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
+    const photoCount = 2 + Math.floor(Math.random() * 3); // 2-4 photos per profile
+    const photos = [];
+    for (let j = 0; j < photoCount; j++) {
+      photos.push(imgFor(sample(UNSPLASH_SEEDS)));
+    }
+    
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,7 +67,8 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      photos: photos,
+      currentPhotoIndex: 0,
     });
   }
   return profiles;
@@ -85,11 +92,30 @@ function renderDeck() {
   profiles.forEach((p, idx) => {
     const card = document.createElement("article");
     card.className = "card";
+    card.dataset.profileId = p.id;
+    card.dataset.profileIndex = idx;
 
     const img = document.createElement("img");
     img.className = "card__media";
-    img.src = p.img;
-    img.alt = `${p.name} — profile photo`;
+    img.src = p.photos[p.currentPhotoIndex];
+    img.alt = `${p.name} — profile photo ${p.currentPhotoIndex + 1} of ${p.photos.length}`;
+    img.dataset.profileId = p.id;
+    img.dataset.photoIndex = p.currentPhotoIndex;
+    
+    // Add error handling for image loading
+    img.onerror = function() {
+      // Try to load a fallback image
+      this.src = `https://picsum.photos/seed/${p.id}-${p.currentPhotoIndex}/400/600.jpg`;
+      this.onerror = function() {
+        // Final fallback - use a solid color with text
+        this.style.opacity = '0';
+        this.style.pointerEvents = 'none';
+        const fallback = document.createElement('div');
+        fallback.className = 'card__media-fallback';
+        fallback.textContent = `${p.name}'s Photo ${p.currentPhotoIndex + 1}`;
+        this.parentNode.insertBefore(fallback, this.nextSibling);
+      };
+    };
 
     const body = document.createElement("div");
     body.className = "card__body";
@@ -125,6 +151,7 @@ function renderDeck() {
   });
 
   deckEl.removeAttribute("aria-busy");
+  updateCardPositions();
 }
 
 function resetDeck() {
@@ -132,16 +159,274 @@ function resetDeck() {
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
+// -------------------
+// Swipe and interaction logic
+// -------------------
+let currentCard = null;
+let isDragging = false;
+let startX = 0;
+let startY = 0;
+let currentX = 0;
+let currentY = 0;
+let cardStartTime = 0;
+
+const SWIPE_THRESHOLD = 100;
+const SUPER_LIKE_THRESHOLD = -100;
+const ROTATION_FACTOR = 0.1;
+
+function getTopCard() {
+  const cards = deckEl.querySelectorAll('.card');
+  return cards.length > 0 ? cards[0] : null;
+}
+
+function updateCardPositions() {
+  const cards = deckEl.querySelectorAll('.card');
+  cards.forEach((card, index) => {
+    card.style.zIndex = cards.length - index;
+    if (index === 0) {
+      card.style.transform = 'translateY(0) scale(1) rotate(0deg)';
+      card.style.opacity = '1';
+    } else if (index === 1) {
+      card.style.transform = 'translateY(10px) scale(0.985)';
+      card.style.opacity = '0.95';
+    } else if (index === 2) {
+      card.style.transform = 'translateY(20px) scale(0.97)';
+      card.style.opacity = '0.9';
+    } else {
+      card.style.transform = `translateY(${20 + (index - 2) * 5}px) scale(${0.97 - (index - 2) * 0.02})`;
+      card.style.opacity = '0.85';
+    }
+  });
+}
+
+function removeCard(action) {
+  const card = getTopCard();
+  if (!card) return;
+
+  const profileId = card.dataset.profileId;
+  
+  let endX = 0;
+  let endY = 0;
+  let rotation = 0;
+  
+  switch(action) {
+    case 'like':
+      endX = window.innerWidth + 200;
+      rotation = 30;
+      break;
+    case 'nope':
+      endX = -window.innerWidth - 200;
+      rotation = -30;
+      break;
+    case 'superlike':
+      endY = -window.innerHeight - 200;
+      break;
+  }
+  
+  card.style.transition = 'transform 0.5s ease-out, opacity 0.5s ease-out';
+  card.style.transform = `translateX(${endX}px) translateY(${endY}px) rotate(${rotation}deg)`;
+  card.style.opacity = '0';
+  
+  setTimeout(() => {
+    card.remove();
+    const idx = profiles.findIndex(p => p.id === profileId);
+    if (idx !== -1) {
+      profiles.splice(idx, 1);
+    }
+    updateCardPositions();
+    
+    if (profiles.length === 0) {
+      showNoMoreCards();
+    }
+  }, 500);
+}
+
+function showNoMoreCards() {
+  deckEl.innerHTML = `
+    <div style="text-align: center; padding: 40px; color: var(--muted);">
+      <h2>No more cards!</h2>
+      <p>Click Shuffle to generate new profiles</p>
+    </div>
+  `;
+}
+
+function handleSwipeStart(e) {
+  currentCard = getTopCard();
+  if (!currentCard) return;
+  
+  isDragging = true;
+  cardStartTime = Date.now();
+  
+  const point = e.touches ? e.touches[0] : e;
+  startX = point.clientX;
+  startY = point.clientY;
+  currentX = startX;
+  currentY = startY;
+  
+  currentCard.style.transition = 'none';
+  currentCard.style.cursor = 'grabbing';
+}
+
+function handleSwipeMove(e) {
+  if (!isDragging || !currentCard) return;
+  
+  e.preventDefault();
+  const point = e.touches ? e.touches[0] : e;
+  currentX = point.clientX;
+  currentY = point.clientY;
+  
+  const deltaX = currentX - startX;
+  const deltaY = currentY - startY;
+  const rotation = deltaX * ROTATION_FACTOR;
+  
+  currentCard.style.transform = `translateX(${deltaX}px) translateY(${deltaY}px) rotate(${rotation}deg)`;
+  
+  // Add visual feedback based on swipe direction
+  const absX = Math.abs(deltaX);
+  const absY = Math.abs(deltaY);
+  
+  if (absX > absY) {
+    if (deltaX > 50) {
+      currentCard.style.borderColor = 'var(--like)';
+      currentCard.style.borderWidth = '4px';
+    } else if (deltaX < -50) {
+      currentCard.style.borderColor = 'var(--nope)';
+      currentCard.style.borderWidth = '4px';
+    } else {
+      currentCard.style.borderColor = 'rgba(255, 255, 255, 0.06)';
+      currentCard.style.borderWidth = '1px';
+    }
+  } else {
+    if (deltaY < -50) {
+      currentCard.style.borderColor = 'var(--super)';
+      currentCard.style.borderWidth = '4px';
+    } else {
+      currentCard.style.borderColor = 'rgba(255, 255, 255, 0.06)';
+      currentCard.style.borderWidth = '1px';
+    }
+  }
+}
+
+function handleSwipeEnd(e) {
+  if (!isDragging || !currentCard) return;
+  
+  isDragging = false;
+  currentCard.style.cursor = 'grab';
+  
+  const deltaX = currentX - startX;
+  const deltaY = currentY - startY;
+  const deltaTime = Date.now() - cardStartTime;
+  
+  // Reset border
+  currentCard.style.borderColor = 'rgba(255, 255, 255, 0.06)';
+  currentCard.style.borderWidth = '1px';
+  
+  // Determine action based on swipe
+  if (Math.abs(deltaX) > SWIPE_THRESHOLD || Math.abs(deltaY) > SWIPE_THRESHOLD) {
+    if (deltaY < SUPER_LIKE_THRESHOLD && Math.abs(deltaY) > Math.abs(deltaX)) {
+      removeCard('superlike');
+    } else if (deltaX > 0) {
+      removeCard('like');
+    } else {
+      removeCard('nope');
+    }
+  } else {
+    // Snap back to center
+    currentCard.style.transition = 'transform 0.3s ease-out';
+    currentCard.style.transform = 'translateY(0) scale(1) rotate(0deg)';
+  }
+}
+
+function handleDoubleClick(e) {
+  const img = e.target.closest('.card__media');
+  if (!img) return;
+  
+  const profileId = img.dataset.profileId;
+  const profile = profiles.find(p => p.id === profileId);
+  if (!profile) return;
+  
+  // Prevent rapid clicking
+  if (img.dataset.loading === 'true') return;
+  
+  // Cycle to next photo
+  profile.currentPhotoIndex = (profile.currentPhotoIndex + 1) % profile.photos.length;
+  
+  // Show loading state
+  img.dataset.loading = 'true';
+  img.style.opacity = '0.5';
+  
+  // Create new image to test loading
+  const testImg = new Image();
+  testImg.onload = () => {
+    // Clean up any existing fallback before showing the new image
+    const existingFallback = img.parentNode.querySelector('.card__media-fallback');
+    if (existingFallback) {
+      existingFallback.remove();
+    }
+    
+    img.src = profile.photos[profile.currentPhotoIndex];
+    img.alt = `${profile.name} — profile photo ${profile.currentPhotoIndex + 1} of ${profile.photos.length}`;
+    img.dataset.photoIndex = profile.currentPhotoIndex;
+    img.dataset.loading = 'false';
+    img.style.opacity = '1';
+  };
+  
+  testImg.onerror = () => {
+    // Try fallback image
+    const fallbackUrl = `https://picsum.photos/seed/${profile.id}-${profile.currentPhotoIndex}/400/600.jpg`;
+    const fallbackImg = new Image();
+    fallbackImg.onload = () => {
+      img.src = fallbackUrl;
+      img.alt = `${profile.name} — profile photo ${profile.currentPhotoIndex + 1} of ${profile.photos.length}`;
+      img.dataset.photoIndex = profile.currentPhotoIndex;
+      img.dataset.loading = 'false';
+      img.style.opacity = '1';
+    };
+    fallbackImg.onerror = () => {
+      // If all else fails, show a visual indicator
+      img.style.opacity = '0';
+      const existingFallback = img.parentNode.querySelector('.card__media-fallback');
+      if (existingFallback) {
+        existingFallback.remove();
+      }
+      const fallback = document.createElement('div');
+      fallback.className = 'card__media-fallback';
+      fallback.textContent = `${profile.name}'s Photo ${profile.currentPhotoIndex + 1}`;
+      img.parentNode.insertBefore(fallback, img.nextSibling);
+      img.dataset.loading = 'false';
+    };
+    fallbackImg.src = fallbackUrl;
+  };
+  
+  testImg.src = profile.photos[profile.currentPhotoIndex];
+}
+
+// Event listeners for swipe gestures
+deckEl.addEventListener('mousedown', handleSwipeStart);
+deckEl.addEventListener('touchstart', handleSwipeStart, { passive: false });
+document.addEventListener('mousemove', handleSwipeMove);
+document.addEventListener('touchmove', handleSwipeMove, { passive: false });
+document.addEventListener('mouseup', handleSwipeEnd);
+document.addEventListener('touchend', handleSwipeEnd);
+
+// Double tap for photo viewing
+deckEl.addEventListener('dblclick', handleDoubleClick);
+
+// Touch events for double tap detection
+let lastTap = 0;
+deckEl.addEventListener('touchend', (e) => {
+  const currentTime = new Date().getTime();
+  const tapLength = currentTime - lastTap;
+  if (tapLength < 500 && tapLength > 0) {
+    handleDoubleClick(e);
+  }
+  lastTap = currentTime;
 });
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
+
+// Control buttons
+likeBtn.addEventListener("click", () => removeCard('like'));
+nopeBtn.addEventListener("click", () => removeCard('nope'));
+superLikeBtn.addEventListener("click", () => removeCard('superlike'));
 shuffleBtn.addEventListener("click", resetDeck);
 
 // Boot
