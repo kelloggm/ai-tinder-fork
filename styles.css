@@ -197,6 +197,53 @@ body {
   font-size: 14px;
 }
 
+/* Full-screen like/nope/superlike flash overlays */
+.flash-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  z-index: 999;
+}
+
+.flash-overlay--like {
+  background: radial-gradient(circle at 50% 80%, rgba(48, 209, 88, 0.5), transparent 65%);
+  animation: flash-like 0.7s ease-out forwards;
+}
+
+.flash-overlay--nope {
+  background: radial-gradient(circle at 50% 80%, rgba(255, 69, 58, 0.55), transparent 65%);
+  animation: flash-nope 0.7s ease-out forwards;
+}
+
+.flash-overlay--superlike {
+  background: radial-gradient(circle at 50% 80%, rgba(100, 210, 255, 0.6), transparent 65%);
+  animation: flash-super 2s ease-out forwards;
+}
+
+@keyframes flash-like {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes flash-nope {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes flash-super {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  25% { opacity: 0.1; }
+  40% { opacity: 1; }
+  55% { opacity: 0.1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 @media (max-width: 520px) {
   .deck { width: 100%; }
   .ctrl { width: 56px; height: 56px; font-size: 24px; }
