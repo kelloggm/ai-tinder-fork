@@ -5,20 +5,20 @@
 // Data generator
 // -------------------
 const TAGS = [
-  "Coffee","Hiking","Movies","Live Music","Board Games","Cats","Dogs","Traveler",
-  "Foodie","Tech","Art","Runner","Climbing","Books","Yoga","Photography"
+  "Coffee", "Hiking", "Movies", "Live Music", "Board Games", "Cats", "Dogs", "Traveler",
+  "Foodie", "Tech", "Art", "Runner", "Climbing", "Books", "Yoga", "Photography"
 ];
 const FIRST_NAMES = [
-  "Alex","Sam","Jordan","Taylor","Casey","Avery","Riley","Morgan","Quinn","Cameron",
-  "Jamie","Drew","Parker","Reese","Emerson","Rowan","Shawn","Harper","Skyler","Devon"
+  "Alex", "Sam", "Jordan", "Taylor", "Casey", "Avery", "Riley", "Morgan", "Quinn", "Cameron",
+  "Jamie", "Drew", "Parker", "Reese", "Emerson", "Rowan", "Shawn", "Harper", "Skyler", "Devon"
 ];
 const CITIES = [
-  "Brooklyn","Manhattan","Queens","Jersey City","Hoboken","Astoria",
-  "Williamsburg","Bushwick","Harlem","Lower East Side"
+  "Brooklyn", "Manhattan", "Queens", "Jersey City", "Hoboken", "Astoria",
+  "Williamsburg", "Bushwick", "Harlem", "Lower East Side"
 ];
 const JOBS = [
-  "Product Designer","Software Engineer","Data Analyst","Barista","Teacher",
-  "Photographer","Architect","Chef","Nurse","Marketing Manager","UX Researcher"
+  "Product Designer", "Software Engineer", "Data Analyst", "Barista", "Teacher",
+  "Photographer", "Architect", "Chef", "Nurse", "Marketing Manager", "UX Researcher"
 ];
 const BIOS = [
   "Weekend hikes and weekday lattes.",
@@ -45,7 +45,7 @@ const UNSPLASH_SEEDS = [
 ];
 
 function sample(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-function pickTags() { return Array.from(new Set(Array.from({length:4}, ()=>sample(TAGS)))); }
+function pickTags() { return Array.from(new Set(Array.from({ length: 4 }, () => sample(TAGS)))); }
 function imgFor(seed) {
   return `https://images.unsplash.com/photo-${seed}?auto=format&fit=crop&w=1200&q=80`;
 }
@@ -53,6 +53,8 @@ function imgFor(seed) {
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
+    const numImgs = 2 + Math.floor(Math.random() * 3); // 2 to 4 photos
+    const imgs = Array.from({ length: numImgs }, () => imgFor(sample(UNSPLASH_SEEDS)));
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,7 +63,7 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      imgs: imgs,
     });
   }
   return profiles;
@@ -85,10 +87,13 @@ function renderDeck() {
   profiles.forEach((p, idx) => {
     const card = document.createElement("article");
     card.className = "card";
+    card.style.zIndex = profiles.length - idx;
+    card._imgs = p.imgs;
+    card._currentImgIdx = 0;
 
     const img = document.createElement("img");
     img.className = "card__media";
-    img.src = p.img;
+    img.src = p.imgs[0];
     img.alt = `${p.name} — profile photo`;
 
     const body = document.createElement("div");
@@ -132,17 +137,137 @@ function resetDeck() {
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
+// Controls
+let isDragging = false;
+let startPos = { x: 0, y: 0 };
+let currentPos = { x: 0, y: 0 };
+let lastTap = 0;
+
+function getTopCard() {
+  const cards = Array.from(deckEl.querySelectorAll(".card")).filter(
+    c => !c.className.includes("card--swipe")
+  );
+  return cards[0] || null;
+}
+
+function handleInteraction(direction) {
+  const topCard = getTopCard();
+  if (!topCard) return;
+  let className = "";
+
+  switch (direction) {
+    case 'left': className = "card--swipe-left"; break;
+    case 'right': className = "card--swipe-right"; break;
+    case 'up': className = "card--swipe-up"; break;
+  }
+
+  topCard.classList.add(className);
+
+  // Wait for animation then remove
+  setTimeout(() => {
+    topCard.remove();
+    profiles.shift();
+    if (profiles.length === 0) {
+      deckEl.innerHTML = '<div class="note" style="text-align:center; padding-top:40px;">No more profiles! Click shuffle to reset.</div>';
+    }
+  }, 220);
+}
+
+function handleDoubleTap(card) {
+  if (!card._imgs || card._imgs.length <= 1) return;
+
+  console.log("Double tap: viewing next photo");
+
+  card._currentImgIdx = (card._currentImgIdx + 1) % card._imgs.length;
+  const imgElement = card.querySelector(".card__media");
+  if (imgElement) {
+    imgElement.src = card._imgs[card._currentImgIdx];
+  }
+}
+
+function initGestures() {
+  deckEl.addEventListener("mousedown", dragStart);
+  deckEl.addEventListener("touchstart", dragStart);
+
+  window.addEventListener("mousemove", dragMove);
+  window.addEventListener("touchmove", dragMove);
+
+  window.addEventListener("mouseup", dragEnd);
+  window.addEventListener("touchend", dragEnd);
+}
+
+function dragStart(e) {
+  const topCard = getTopCard();
+  const card = e.target.closest(".card");
+  if (!card || card !== topCard) return;
+
+  // Double tap check
+  const now = Date.now();
+  if (now - lastTap < 300) {
+    handleDoubleTap(card);
+    return;
+  }
+  lastTap = now;
+
+  if (e.type.includes("touch")) {
+    e.preventDefault();
+  }
+  isDragging = true;
+  startPos = getEventPos(e);
+  currentPos = getEventPos(e); // Initialize to prevent massive dx/dy on single taps
+  card.style.transition = "none";
+}
+
+function dragMove(e) {
+  if (!isDragging) return;
+  const card = getTopCard();
+  if (!card) return;
+
+  if (e.cancelable) e.preventDefault();
+  currentPos = getEventPos(e);
+  const dx = currentPos.x - startPos.x;
+  const dy = currentPos.y - startPos.y;
+
+  const rotation = dx / 20;
+  card.style.transform = `translate(${dx}px, ${dy}px) rotate(${rotation}deg)`;
+}
+
+function dragEnd() {
+  if (!isDragging) return;
+  isDragging = false;
+
+  const card = getTopCard();
+  if (!card) return;
+
+  card.style.transition = "";
+  const dx = currentPos.x - startPos.x;
+  const dy = currentPos.y - startPos.y;
+
+  const threshold = 100;
+
+  if (dx > threshold) {
+    handleInteraction('right');
+  } else if (dx < -threshold) {
+    handleInteraction('left');
+  } else if (dy < -threshold) {
+    handleInteraction('up');
+  } else {
+    // Reset position
+    card.style.transform = "";
+  }
+}
+
+function getEventPos(e) {
+  return e.type.includes("touch")
+    ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
+    : { x: e.clientX, y: e.clientY };
+}
+
+likeBtn.addEventListener("click", () => handleInteraction('right'));
+nopeBtn.addEventListener("click", () => handleInteraction('left'));
+superLikeBtn.addEventListener("click", () => handleInteraction('up'));
 shuffleBtn.addEventListener("click", resetDeck);
 
 // Boot
 resetDeck();
+initGestures();
