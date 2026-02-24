@@ -162,6 +162,7 @@ let dragging = false;
 let lastTapAt = 0;
 let lastTapX = 0;
 let lastTapY = 0;
+let swipeInFlight = false;
 
 function getTopCardEl() {
   // last appended is on top in your current renderDeck()
@@ -185,11 +186,15 @@ function snapBack(card) {
 function removeTopProfileAndRerender() {
   if (profiles.length > 0) profiles.pop();
   renderDeck();
+  swipeInFlight = false; //unlock after we removed + rerendered 
 }
 
 function commitSwipe(direction) {
+  if (swipeInFlight) return;
   const card = getTopCardEl();
   if (!card) return;
+
+  swipeInFlight = true; 
 
   const offX =
     direction === "like" ? window.innerWidth :
