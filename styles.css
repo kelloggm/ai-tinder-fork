@@ -111,6 +111,15 @@ body {
   transition: transform 220ms ease, opacity 220ms ease, filter 220ms ease;
 }
 
+/* action animations */
+.card.action-like { transform: translateX(1200px) rotate(18deg); opacity: 0; }
+.card.action-nope { transform: translateX(-1200px) rotate(-18deg); opacity: 0; }
+.card.action-super { transform: translateY(-1200px) rotate(-6deg); opacity: 0; }
+.card.animating { transition: transform 360ms cubic-bezier(.2,.9,.2,1), opacity 360ms; }
+.card.dragging { transition: none; }
+
+.card:focus { outline: 3px solid var(--accent); outline-offset: 6px; }
+
 .card:nth-child(1) { transform: translateY(0) scale(1); }
 .card:nth-child(2) { transform: translateY(10px) scale(0.985); filter: brightness(0.95); }
 .card:nth-child(3) { transform: translateY(20px) scale(0.97); filter: brightness(0.9); }
@@ -196,6 +205,49 @@ body {
   margin: 0;
   font-size: 14px;
 }
+
+/* gallery overlay */
+.gallery-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.85);
+  z-index: 1200;
+}
+.gallery-slider {
+  position: relative;
+  width: 90vw;
+  max-width: 900px;
+  height: 80vh;
+  max-height: 800px;
+  padding: 24px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: rgba(0,0,0,0.02);
+  border-radius: 12px;
+}
+.gallery-photo {
+  display: none;
+  box-sizing: border-box;
+  border-radius: 12px;
+  margin: 0 auto;
+  max-width: calc(100% - 48px);
+  max-height: calc(100% - 48px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  object-position: center center;
+}
+.gallery-photo.active { display: block; }
+.gallery-close, .gallery-prev, .gallery-next { position: absolute; background: rgba(255,255,255,0.06); border: none; color: #fff; padding: 10px 14px; border-radius: 8px; cursor: pointer; }
+.gallery-close { top: 24px; right: 24px; }
+.gallery-prev { left: 24px; top: 50%; transform: translateY(-50%); }
+.gallery-next { right: 24px; top: 50%; transform: translateY(-50%); }
 
 @media (max-width: 520px) {
   .deck { width: 100%; }

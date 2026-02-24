@@ -28,19 +28,20 @@
       </section>
 
       <div class="controls">
-        <button class="ctrl ctrl--nope" id="nopeBtn" title="Nope">✖</button>
-        <button class="ctrl ctrl--superlike" id="superLikeBtn" title="Super Like">★</button>
-        <button class="ctrl ctrl--like" id="likeBtn" title="Like">♥</button>
+        <button class="ctrl ctrl--nope" id="nopeBtn" title="Nope" aria-label="Nope">✖</button>
+        <button class="ctrl ctrl--superlike" id="superLikeBtn" title="Super Like" aria-label="Super Like">★</button>
+        <button class="ctrl ctrl--like" id="likeBtn" title="Like" aria-label="Like">♥</button>
       </div>
 
       <p class="note">
-        <strong>Note:</strong> Swiping and button actions need to be implemented.
+        <strong>Note:</strong> Swiping and button actions are implemented.
       </p>
     </main>
 
     <footer class="app__footer">
       AI all the things!
     </footer>
+    <div id="sr-live" role="status" aria-live="polite" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;"> </div>
   </div>
 
   <!-- Load logic after DOM -->
