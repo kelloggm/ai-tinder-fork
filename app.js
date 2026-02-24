@@ -53,8 +53,16 @@ function imgFor(seed) {
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
-    // build a small photos array for gallery support
-    const seeds = Array.from({length:3}, () => sample(UNSPLASH_SEEDS));
+    // build a small photos array for gallery support (sample without replacement)
+    const sampleUnique = (arr, n) => {
+      const copy = arr.slice();
+      for (let k = copy.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [copy[k], copy[j]] = [copy[j], copy[k]];
+      }
+      return copy.slice(0, n);
+    };
+    const seeds = sampleUnique(UNSPLASH_SEEDS, 3);
     const photos = seeds.map(s => imgFor(s));
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
@@ -159,7 +167,11 @@ function performAction(action) {
   topCard.classList.add('animating');
   topCard.classList.add(`action-${action}`);
 
+  // guard so cleanup runs only once
+  let done = false;
   const cleanup = () => {
+    if (done) return;
+    done = true;
     topCard.removeEventListener('transitionend', onEnd);
     popTopProfile(action);
     renderDeck();
@@ -170,13 +182,14 @@ function performAction(action) {
   };
 
   const onEnd = (e) => {
+    if (done) return;
     // only run once for transform
     if (e.propertyName && e.propertyName.includes('transform')) cleanup();
   };
 
   topCard.addEventListener('transitionend', onEnd);
   // fallback in case transitionend doesn't fire
-  setTimeout(() => { if (isAnimating) cleanup(); }, 500);
+  setTimeout(() => { if (!done) cleanup(); }, 500);
 }
 
 function attachControls() {
@@ -198,7 +211,15 @@ function attachKeyboard() {
     if (e.key === 'ArrowRight') { e.preventDefault(); performAction('like'); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); performAction('nope'); }
     if (e.key === 'ArrowUp') { e.preventDefault(); performAction('super'); }
-    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); performAction('like'); }
+
+    if (e.key === ' ' || e.key === 'Enter') {
+      // If a control button is focused, map Enter/Space to that button's action
+      if (focused === likeBtn) { e.preventDefault(); performAction('like'); return; }
+      if (focused === nopeBtn) { e.preventDefault(); performAction('nope'); return; }
+      if (focused === superLikeBtn) { e.preventDefault(); performAction('super'); return; }
+      // otherwise treat as global 'like' shortcut
+      e.preventDefault(); performAction('like');
+    }
   });
 }
 
@@ -269,14 +290,22 @@ function attachCardGestures(cardEl, profile) {
   cardEl.addEventListener('pointerup', onPointerUp);
   cardEl.addEventListener('pointercancel', onPointerUp);
 
-  // mouse dblclick fallback
-  media.addEventListener('dblclick', (e) => openGallery(profile));
+  // mouse dblclick fallback — guard against duplicate overlays
+  media.addEventListener('dblclick', (e) => {
+    if (document.querySelector('.gallery-overlay')) return;
+    openGallery(profile);
+  });
 }
 
 // Very small gallery overlay
 function openGallery(profile) {
+  // don't open multiple overlays
+  if (document.querySelector('.gallery-overlay')) return;
   const overlay = document.createElement('div');
   overlay.className = 'gallery-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', `${profile.name} photos`);
   overlay.innerHTML = `
     <button class="gallery-close" aria-label="Close gallery">✕</button>
     <div class="gallery-slider">
@@ -288,7 +317,11 @@ function openGallery(profile) {
 
   let idx = 0;
   const imgs = overlay.querySelectorAll('.gallery-photo');
-  const show = (n) => { imgs.forEach((im, i) => im.classList.toggle('active', i===n)); };
+  const show = (n) => {
+    imgs.forEach((im, i) => {
+      im.classList.toggle('active', i === n);
+    });
+  };
 
   const nextBtn = overlay.querySelector('.gallery-next');
   const prevBtn = overlay.querySelector('.gallery-prev');
@@ -299,14 +332,31 @@ function openGallery(profile) {
   prevBtn.addEventListener('click', () => { idx = (idx-1+imgs.length)%imgs.length; show(idx); }, { capture: true });
   closeBtn.addEventListener('click', () => closeGallery(overlay), { capture: true });
 
-  // close when clicking on backdrop (bubble or capture doesn't matter here)
+  // close when clicking on backdrop
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeGallery(overlay); }, { capture: true });
 
   document.body.appendChild(overlay);
   // focus the close button so it's immediately interactive (avoids first-click focusing issues)
   try { closeBtn.focus(); } catch (err) {}
-  // enable Esc to close
-  const onKey = (e) => { if (e.key === 'Escape') closeGallery(overlay); };
+
+  // trap focus inside the gallery (closeBtn, prevBtn, nextBtn)
+  const focusables = [closeBtn, prevBtn, nextBtn];
+  let focusIndex = 0;
+  const onKey = (e) => {
+    if (e.key === 'Escape') { closeGallery(overlay); return; }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        focusIndex = (focusIndex - 1 + focusables.length) % focusables.length;
+      } else {
+        focusIndex = (focusIndex + 1) % focusables.length;
+      }
+      focusables[focusIndex].focus();
+    }
+    // left/right arrow navigate gallery
+    if (e.key === 'ArrowRight') { idx = (idx+1)%imgs.length; show(idx); }
+    if (e.key === 'ArrowLeft') { idx = (idx-1+imgs.length)%imgs.length; show(idx); }
+  };
   document.addEventListener('keydown', onKey);
   overlay._cleanup = () => document.removeEventListener('keydown', onKey);
 }

@@ -118,7 +118,7 @@ body {
 .card.animating { transition: transform 360ms cubic-bezier(.2,.9,.2,1), opacity 360ms; }
 .card.dragging { transition: none; }
 
-.card:focus { outline: 3px solid rgba(255,68,88,0.18); outline-offset: 6px; }
+.card:focus { outline: 3px solid var(--accent); outline-offset: 6px; }
 
 .card:nth-child(1) { transform: translateY(0) scale(1); }
 .card:nth-child(2) { transform: translateY(10px) scale(0.985); filter: brightness(0.95); }
