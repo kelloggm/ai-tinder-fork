@@ -53,6 +53,10 @@ function imgFor(seed) {
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
+
+    const photoCount = 4;
+    const imgs = Array.from({ length: photoCount }, () => imgFor(sample(UNSPLASH_SEEDS)));
+    
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,7 +65,8 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      imgs,
+      photoIndex: 0,
     });
   }
   return profiles;
@@ -88,7 +93,7 @@ function renderDeck() {
 
     const img = document.createElement("img");
     img.className = "card__media";
-    img.src = p.img;
+    img.src = p.imgs[p.photoIndex];
     img.alt = `${p.name} — profile photo`;
 
     const body = document.createElement("div");
@@ -125,6 +130,7 @@ function renderDeck() {
   });
 
   deckEl.removeAttribute("aria-busy");
+  attachTopCardHandlers();
 }
 
 function resetDeck() {
@@ -133,16 +139,164 @@ function resetDeck() {
 }
 
 // Controls (intentionally not implemented)
-likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
-});
-nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
-});
-superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
-});
-shuffleBtn.addEventListener("click", resetDeck);
+likeBtn.addEventListener("click", () => commitSwipe("like"));
+nopeBtn.addEventListener("click", () => commitSwipe("nope"));
+superLikeBtn.addEventListener("click", () => commitSwipe("super"));
 
 // Boot
 resetDeck();
+// -------------------
+// Swipe + Double-tap behavior
+// -------------------
+const SWIPE_X_THRESHOLD = 90;
+const SWIPE_UP_THRESHOLD = 90;
+const ROTATE_MAX_DEG = 12;
+
+let activePointerId = null;
+let startX = 0;
+let startY = 0;
+let lastDx = 0;
+let lastDy = 0;
+let dragging = false;
+
+let lastTapAt = 0;
+let lastTapX = 0;
+let lastTapY = 0;
+
+function getTopCardEl() {
+  // last appended is on top in your current renderDeck()
+  return deckEl.lastElementChild;
+}
+
+function setCardTransform(card, dx, dy) {
+  const rotate = Math.max(
+    -ROTATE_MAX_DEG,
+    Math.min(ROTATE_MAX_DEG, (dx / 300) * ROTATE_MAX_DEG)
+  );
+  card.style.transform = `translate(${dx}px, ${dy}px) rotate(${rotate}deg)`;
+}
+
+function snapBack(card) {
+  card.style.transition = "transform 180ms ease";
+  card.style.transform = "";
+  setTimeout(() => (card.style.transition = ""), 200);
+}
+
+function removeTopProfileAndRerender() {
+  if (profiles.length > 0) profiles.pop();
+  renderDeck();
+}
+
+function commitSwipe(direction) {
+  const card = getTopCardEl();
+  if (!card) return;
+
+  const offX =
+    direction === "like" ? window.innerWidth :
+    direction === "nope" ? -window.innerWidth : 0;
+
+  const offY = direction === "super" ? -window.innerHeight : 0;
+
+  card.style.transition = "transform 220ms ease";
+  setCardTransform(card, offX, offY);
+
+  setTimeout(removeTopProfileAndRerender, 230);
+}
+
+function cycleTopPhoto() {
+  const p = profiles[profiles.length - 1];
+  const card = getTopCardEl();
+  if (!p || !card) return;
+
+  p.photoIndex = (p.photoIndex + 1) % p.imgs.length;
+
+  const img = card.querySelector("img.card__media");
+  if (img) img.src = p.imgs[p.photoIndex];
+}
+
+function attachTopCardHandlers() {
+  const card = getTopCardEl();
+  if (!card) return;
+
+  // Avoid re-attaching duplicates after re-render
+  card.onpointerdown = null;
+  card.onpointermove = null;
+  card.onpointerup = null;
+  card.onpointercancel = null;
+
+  // Helps on touch devices so the browser doesn't steal the swipe
+  card.style.touchAction = "none";
+
+  card.onpointerdown = (e) => {
+    activePointerId = e.pointerId;
+    card.setPointerCapture?.(activePointerId);
+
+    startX = e.clientX;
+    startY = e.clientY;
+    lastDx = 0;
+    lastDy = 0;
+    dragging = true;
+
+    card.style.transition = "";
+  };
+
+  card.onpointermove = (e) => {
+    if (!dragging || e.pointerId !== activePointerId) return;
+
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    lastDx = dx;
+    lastDy = dy;
+
+    setCardTransform(card, dx, dy);
+  };
+
+  card.onpointerup = (e) => {
+    if (e.pointerId !== activePointerId) return;
+
+    dragging = false;
+    activePointerId = null;
+
+    const dx = lastDx;
+    const dy = lastDy;
+
+    // Double-tap (only if it was basically a tap, not a drag)
+    const wasTap = Math.abs(dx) < 10 && Math.abs(dy) < 10;
+    const now = Date.now();
+
+    if (wasTap) {
+      const nearLastTap =
+        now - lastTapAt < 320 &&
+        Math.abs(e.clientX - lastTapX) < 25 &&
+        Math.abs(e.clientY - lastTapY) < 25;
+
+      if (nearLastTap) {
+        lastTapAt = 0;
+        cycleTopPhoto();
+        snapBack(card);
+        return;
+      }
+
+      lastTapAt = now;
+      lastTapX = e.clientX;
+      lastTapY = e.clientY;
+
+      snapBack(card);
+      return;
+    }
+
+    // Swipe decisions
+    if (dx > SWIPE_X_THRESHOLD) return commitSwipe("like");
+    if (dx < -SWIPE_X_THRESHOLD) return commitSwipe("nope");
+    if (dy < -SWIPE_UP_THRESHOLD) return commitSwipe("super");
+
+    snapBack(card);
+  };
+
+  card.onpointercancel = () => {
+    dragging = false;
+    activePointerId = null;
+    snapBack(card);
+  };
+}
