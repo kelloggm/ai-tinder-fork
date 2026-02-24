@@ -169,8 +169,10 @@ function cyclePhoto(card) {
 }
 
 function setupDoubleTap(card) {
+  if (card.dataset.doubletapSetup === "true") return;
   const img = card.querySelector(".card__media");
   if (!img) return;
+  card.dataset.doubletapSetup = "true";
   img.addEventListener("dblclick", (e) => {
     e.preventDefault();
     cyclePhoto(card);
