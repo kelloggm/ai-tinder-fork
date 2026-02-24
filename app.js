@@ -346,6 +346,10 @@ function onPointerDown(event) {
     return;
   }
 
+  if (dragState) {
+    return;
+  }
+
   if (event.button !== undefined && event.button !== 0) {
     return;
   }
