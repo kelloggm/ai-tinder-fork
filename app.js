@@ -53,6 +53,8 @@ function imgFor(seed) {
 function generateProfiles(count = 12) {
   const profiles = [];
   for (let i = 0; i < count; i++) {
+    // Multiple images per profile for double-tap photo cycling
+    const images = Array.from({ length: 3 }, () => imgFor(sample(UNSPLASH_SEEDS)));
     profiles.push({
       id: `p_${i}_${Date.now().toString(36)}`,
       name: sample(FIRST_NAMES),
@@ -61,7 +63,7 @@ function generateProfiles(count = 12) {
       title: sample(JOBS),
       bio: sample(BIOS),
       tags: pickTags(),
-      img: imgFor(sample(UNSPLASH_SEEDS)),
+      images,
     });
   }
   return profiles;
@@ -85,11 +87,13 @@ function renderDeck() {
   profiles.forEach((p, idx) => {
     const card = document.createElement("article");
     card.className = "card";
+    card.dataset.profileId = p.id;
+    card.dataset.photoIndex = "0";
 
     const img = document.createElement("img");
     img.className = "card__media";
-    img.src = p.img;
-    img.alt = `${p.name} — profile photo`;
+    img.src = p.images[0];
+    img.alt = `${p.name} — profile photo ${1} of ${p.images.length}`;
 
     const body = document.createElement("div");
     body.className = "card__body";
@@ -132,17 +136,160 @@ function resetDeck() {
   renderDeck();
 }
 
-// Controls (intentionally not implemented)
+function getTopCard() {
+  return deckEl.querySelector(".card");
+}
+
+function removeCardFromDeck(card) {
+  const profileId = card.dataset.profileId;
+  card.remove();
+  const idx = profiles.findIndex((p) => p.id === profileId);
+  if (idx !== -1) profiles.splice(idx, 1);
+}
+
+function removeTopCard(action) {
+  const top = getTopCard();
+  if (!top) return;
+  const direction = action === "like" ? "right" : action === "nope" ? "left" : "up";
+  top.classList.add(`card--exit-${direction}`);
+  top.addEventListener("transitionend", () => removeCardFromDeck(top), { once: true });
+}
+
+// Double-tap: cycle through profile photos on the top card (mouse dblclick + touch double-tap)
+function cyclePhoto(card) {
+  const img = card.querySelector(".card__media");
+  if (!img) return;
+  const profile = profiles.find((p) => p.id === card.dataset.profileId);
+  if (!profile || !profile.images.length) return;
+  const current = parseInt(card.dataset.photoIndex || "0", 10);
+  const next = (current + 1) % profile.images.length;
+  img.src = profile.images[next];
+  img.alt = `${profile.name} — profile photo ${next + 1} of ${profile.images.length}`;
+  card.dataset.photoIndex = String(next);
+}
+
+function setupDoubleTap(card) {
+  if (card.dataset.doubletapSetup === "true") return;
+  const img = card.querySelector(".card__media");
+  if (!img) return;
+  card.dataset.doubletapSetup = "true";
+  img.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    cyclePhoto(card);
+  });
+  // Touch: double-tap within 300ms
+  let lastTap = 0;
+  img.addEventListener("touchend", (e) => {
+    const now = Date.now();
+    if (now - lastTap < 300) {
+      e.preventDefault();
+      cyclePhoto(card);
+      lastTap = 0;
+      return;
+    }
+    lastTap = now;
+  }, { passive: false });
+}
+
+// Swipe: pointer events on deck, only move the top card
+let pointerId = null;
+let startX = 0;
+let startY = 0;
+let currentX = 0;
+let currentY = 0;
+
+function getTopCardEl() {
+  return deckEl.querySelector(".card");
+}
+
+function onPointerDown(e) {
+  if (pointerId !== null) return;
+  const top = getTopCardEl();
+  if (!top || !e.target.closest(".card") || e.target.closest(".card") !== top) return;
+  pointerId = e.pointerId;
+  startX = e.clientX;
+  startY = e.clientY;
+  currentX = 0;
+  currentY = 0;
+  top.style.transition = "none";
+  e.preventDefault();
+}
+
+function onPointerMove(e) {
+  if (e.pointerId !== pointerId) return;
+  const top = getTopCardEl();
+  if (!top) return;
+  currentX = e.clientX - startX;
+  currentY = e.clientY - startY;
+  top.style.transform = `translate(${currentX}px, ${currentY}px) translateY(0) scale(1)`;
+}
+
+function onPointerUp(e) {
+  if (e.pointerId !== pointerId) return;
+  pointerId = null;
+  const top = getTopCardEl();
+  if (!top) return;
+  top.style.transition = "";
+  const threshold = 80;
+  const dx = currentX;
+  const dy = currentY;
+  if (dx > threshold) {
+    top.style.transform = "translate(120%, 0) translateY(0) scale(1)";
+    top.addEventListener("transitionend", () => removeCardFromDeck(top), { once: true });
+    return;
+  }
+  if (dx < -threshold) {
+    top.style.transform = "translate(-120%, 0) translateY(0) scale(1)";
+    top.addEventListener("transitionend", () => removeCardFromDeck(top), { once: true });
+    return;
+  }
+  if (dy < -threshold) {
+    top.style.transform = "translate(0, -120%) translateY(0) scale(1)";
+    top.addEventListener("transitionend", () => removeCardFromDeck(top), { once: true });
+    return;
+  }
+  top.style.transform = "";
+}
+
+function onPointerCancel(e) {
+  if (e.pointerId === pointerId) {
+    pointerId = null;
+    const top = getTopCardEl();
+    if (top) {
+      top.style.transition = "";
+      top.style.transform = "";
+    }
+  }
+}
+
+deckEl.addEventListener("pointerdown", onPointerDown, { passive: false });
+deckEl.addEventListener("pointermove", onPointerMove, { passive: false });
+deckEl.addEventListener("pointerup", onPointerUp, { passive: false });
+deckEl.addEventListener("pointercancel", onPointerCancel, { passive: false });
+
+// Re-apply double-tap when deck is re-rendered (we attach to each new top card after render)
+const observer = new MutationObserver(() => {
+  const top = getTopCard();
+  if (top) setupDoubleTap(top);
+});
+observer.observe(deckEl, { childList: true, subtree: true });
+
+// Controls: buttons perform same action as swipe
 likeBtn.addEventListener("click", () => {
-  console.log("Like clicked.");
+  if (getTopCard()) removeTopCard("like");
 });
 nopeBtn.addEventListener("click", () => {
-  console.log("Nope clicked.");
+  if (getTopCard()) removeTopCard("nope");
 });
 superLikeBtn.addEventListener("click", () => {
-  console.log("Super Like clicked.");
+  if (getTopCard()) removeTopCard("superlike");
 });
 shuffleBtn.addEventListener("click", resetDeck);
 
 // Boot
 resetDeck();
+// Attach double-tap to initial top card
+setTimeout(() => {
+  const top = getTopCard();
+  if (top) setupDoubleTap(top);
+}, 0);

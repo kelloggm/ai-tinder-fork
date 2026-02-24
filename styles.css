@@ -24,7 +24,7 @@ body {
   background: radial-gradient(1200px 600px at 80% -200px, #2b1a1f, transparent),
     radial-gradient(900px 500px at -10% -200px, #182030, transparent), var(--bg);
   color: #fff;
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto,
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
 }
 
@@ -96,6 +96,7 @@ body {
   width: min(100%, 460px);
   margin: 0 auto;
   aspect-ratio: 9 / 14.5;
+  touch-action: none;
 }
 
 .card {
@@ -111,9 +112,24 @@ body {
   transition: transform 220ms ease, opacity 220ms ease, filter 220ms ease;
 }
 
-.card:nth-child(1) { transform: translateY(0) scale(1); }
-.card:nth-child(2) { transform: translateY(10px) scale(0.985); filter: brightness(0.95); }
-.card:nth-child(3) { transform: translateY(20px) scale(0.97); filter: brightness(0.9); }
+/* First card is on top; lower cards stack behind (z-index + transform) */
+.card:nth-child(1) { z-index: 3; transform: translateY(0) scale(1); }
+.card:nth-child(2) { z-index: 2; transform: translateY(10px) scale(0.985); filter: brightness(0.95); }
+.card:nth-child(3) { z-index: 1; transform: translateY(20px) scale(0.97); filter: brightness(0.9); }
+.card:nth-child(n+4) { z-index: 0; transform: translateY(30px) scale(0.96); filter: brightness(0.85); }
+
+.card.card--exit-right {
+  transform: translate(120%, 0) translateY(0) scale(1);
+  opacity: 0;
+}
+.card.card--exit-left {
+  transform: translate(-120%, 0) translateY(0) scale(1);
+  opacity: 0;
+}
+.card.card--exit-up {
+  transform: translate(0, -120%) translateY(0) scale(1);
+  opacity: 0;
+}
 
 .card__media {
   height: 70%;
