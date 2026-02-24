@@ -185,6 +185,7 @@ function attachCardGesture(card) {
   let startX = null;
   let startY = null;
   let pointerId = null;
+  let cancelled = false;
 
   function onDown(e) {
     // only primary
@@ -194,6 +195,7 @@ function attachCardGesture(card) {
     pointerId = e.pointerId;
     card.setPointerCapture(pointerId);
     card.style.transition = 'none';
+    cancelled = false;
   }
 
   function onMove(e) {
@@ -206,6 +208,7 @@ function attachCardGesture(card) {
 
   function onUp(e) {
     if (startX === null) return;
+    if (cancelled) return;
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
     startX = startY = null;
@@ -228,10 +231,21 @@ function attachCardGesture(card) {
     setTimeout(() => { card.style.transition = ''; }, 230);
   }
 
+  function onCancel(e) {
+    if (startX === null) return;
+    cancelled = true;
+    startX = startY = null;
+    try { card.releasePointerCapture(pointerId); } catch (err) {}
+    // reset visual state
+    card.style.transition = 'transform 220ms ease';
+    card.style.transform = '';
+    setTimeout(() => { card.style.transition = ''; }, 230);
+  }
+
   card.addEventListener('pointerdown', onDown);
   card.addEventListener('pointermove', onMove);
   card.addEventListener('pointerup', onUp);
-  card.addEventListener('pointercancel', onUp);
+  card.addEventListener('pointercancel', onCancel);
 }
 
 // photo switching (double-tap advances) — supports optional p.photos
