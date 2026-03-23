@@ -109,11 +109,33 @@ body {
   transform: translateY(0) scale(1);
   will-change: transform;
   transition: transform 220ms ease, opacity 220ms ease, filter 220ms ease;
+  /* Prevent browser scroll/zoom from swallowing pointer events */
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.card:active { cursor: grabbing; }
+
+.card--top {
+  transform: translateY(0) scale(1);
+  touch-action: none;
+  cursor: grab;
 }
 
-.card:nth-child(1) { transform: translateY(0) scale(1); }
-.card:nth-child(2) { transform: translateY(10px) scale(0.985); filter: brightness(0.95); }
-.card:nth-child(3) { transform: translateY(20px) scale(0.97); filter: brightness(0.9); }
+.card--next {
+  transform: translateY(10px) scale(0.985);
+  filter: brightness(0.95);
+}
+
+.card--back {
+  transform: translateY(20px) scale(0.97);
+  filter: brightness(0.9);
+}
+
+.card--dragging {
+  transition: none !important;
+  cursor: grabbing;
+}
 
 .card__media {
   height: 70%;
@@ -184,6 +206,17 @@ body {
   line-height: 0;
   display: grid;
   place-items: center;
+  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+}
+
+.ctrl:active {
+  transform: scale(0.94);
+}
+
+.ctrl--feedback {
+  transform: scale(0.9);
+  filter: brightness(1.15);
+  box-shadow: 0 0 0 10px rgba(255, 255, 255, 0.13), var(--shadow);
 }
 
 .ctrl--nope { background: var(--nope); }
@@ -195,6 +228,86 @@ body {
   text-align: center;
   margin: 0;
   font-size: 14px;
+}
+
+/* ---- Swipe overlay labels ---- */
+.swipe-label {
+  position: absolute;
+  top: 28px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  border: 3px solid;
+  border-radius: 8px;
+  padding: 5px 12px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 80ms linear;
+}
+.swipe-label--like {
+  left: 20px;
+  color: var(--like);
+  border-color: var(--like);
+  transform: rotate(-15deg);
+}
+.swipe-label--nope {
+  right: 20px;
+  color: var(--nope);
+  border-color: var(--nope);
+  transform: rotate(15deg);
+}
+.swipe-label--super {
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--super);
+  border-color: var(--super);
+}
+
+/* ---- Photo dots ---- */
+.card__dots {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  z-index: 10;
+  pointer-events: none;
+}
+.dot {
+  width: 30px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.35);
+  transition: background 180ms ease;
+}
+.dot--active {
+  background: #fff;
+}
+
+/* ---- Empty deck state ---- */
+.empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
+.empty-icon {
+  font-size: 52px;
+}
+.empty-hint {
+  font-size: 13px;
+  font-weight: 400;
+  margin: 0;
 }
 
 @media (max-width: 520px) {
